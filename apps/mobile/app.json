@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "DUKAAMO",
+    "slug": "dukaamo",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "dukaamo",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#064E3B"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.dukaamo.app"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#064E3B"
+      },
+      "package": "com.dukaamo.app"
+    },
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

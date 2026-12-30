@@ -1,0 +1,46 @@
+# dependencies
+node_modules
+.pnpm-store
+
+# builds
+dist
+build
+.next
+.turbo
+out
+*.tsbuildinfo
+
+# env / secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# logs / coverage
+logs
+*.log
+coverage
+.nyc_output
+
+# IDE / OS
+.idea
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+
+# Expo / mobile
+apps/mobile/.expo
+apps/mobile/dist
+*.jks
+*.p8
+*.p12
+*.mobileprovision
+
+# Docker volumes
+docker/data
+
+# misc
+tmp
+temp
+*.swp

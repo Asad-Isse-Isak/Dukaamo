@@ -1,0 +1,22 @@
+{
+  "name": "@dukaamo/types",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "echo \"No lint configured for @dukaamo/types\"",
+    "test": "echo \"No unit tests in @dukaamo/types Phase 1\""
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}
