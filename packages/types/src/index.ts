@@ -1192,6 +1192,7 @@ export type OrderDto = OrderSummaryDto & {
 export type CheckoutPayload = {
   deliveryAddressId?: string;
   note?: string;
+  couponCode?: string;
 };
 
 export type CheckoutResultDto = {
@@ -1627,4 +1628,50 @@ export type AdminDisputeItemDto = {
   status: string;
   reason: string | null;
   disputedAt: string;
+};
+
+export type RequestSellerWithdrawalPayload = {
+  businessId: string;
+  amount: number;
+  payoutChannel: 'WAAFIPAY' | 'EVC_PLUS' | 'ZAAD' | 'SAHAL' | 'BANK';
+  payoutAccount: string;
+  note?: string;
+};
+
+export type SellerWalletBusinessBalanceDto = {
+  businessId: string;
+  businessName: string;
+  availableBalance: number;
+  heldEscrowAmount: number;
+  eligibleEscrowAmount: number;
+  settledEscrowAmount: number;
+  pendingWithdrawalAmount: number;
+  currency: string;
+};
+
+export type SellerWalletDto = {
+  currency: string;
+  totalAvailable: number;
+  totalHeldEscrow: number;
+  totalEligibleEscrow: number;
+  totalSettled: number;
+  totalPendingWithdrawals: number;
+  minPayoutAmount: number;
+  businesses: SellerWalletBusinessBalanceDto[];
+};
+
+export type ValidatePromotionPayload = {
+  code: string;
+  orderAmount: number;
+};
+
+export type PromotionValidationDto = {
+  valid: boolean;
+  code: string;
+  title?: string;
+  discountType?: 'PERCENT' | 'FIXED';
+  discountValue?: number;
+  discountAmount: number;
+  finalAmount: number;
+  reason?: string;
 };

@@ -122,6 +122,10 @@ import type {
   UpdateAdCampaignPayload,
   WithdrawalRequestDto,
   WithdrawalDecisionPayload,
+  RequestSellerWithdrawalPayload,
+  SellerWalletDto,
+  ValidatePromotionPayload,
+  PromotionValidationDto,
   AdminDisputeItemDto,
   ResolveDisputePayload,
 } from '@dukaamo/types';
@@ -1727,6 +1731,41 @@ export class DukaamoApiClient {
       `/admin/withdrawals/${encodeURIComponent(id)}/decision`,
       { method: 'POST', body: JSON.stringify(payload) },
     );
+  }
+
+  // ──────────── Seller Wallet & Withdrawals + Public Promos/Ads ────────────
+
+  async getSellerWallet(): Promise<SellerWalletDto> {
+    return this.request<SellerWalletDto>('/seller/wallet', { method: 'GET' });
+  }
+
+  async listSellerWithdrawals(): Promise<WithdrawalRequestDto[]> {
+    return this.request<WithdrawalRequestDto[]>('/seller/withdrawals', { method: 'GET' });
+  }
+
+  async requestSellerWithdrawal(
+    payload: RequestSellerWithdrawalPayload,
+  ): Promise<WithdrawalRequestDto> {
+    return this.request<WithdrawalRequestDto>('/seller/withdrawals', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async listActivePromotions(): Promise<PromotionDto[]> {
+    return this.request<PromotionDto[]>('/platform/promotions/active', { method: 'GET' });
+  }
+
+  async validatePromotion(payload: ValidatePromotionPayload): Promise<PromotionValidationDto> {
+    return this.request<PromotionValidationDto>('/platform/promotions/validate', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async listActiveAds(placement?: string): Promise<AdCampaignDto[]> {
+    const qs = placement ? `?placement=${encodeURIComponent(placement)}` : '';
+    return this.request<AdCampaignDto[]>(`/platform/ads/active${qs}`, { method: 'GET' });
   }
 }
 

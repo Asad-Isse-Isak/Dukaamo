@@ -23,6 +23,8 @@ import type {
   CommissionSettingsDto,
   PaginatedResponse,
   PromotionDto,
+  PromotionValidationDto,
+  SellerWalletDto,
   WithdrawalRequestDto,
 } from '@dukaamo/types';
 import { AuthGuard, PortalScope } from '../auth/auth.guard';
@@ -42,6 +44,7 @@ import {
   UpdateAdCampaignDto,
   UpdateCommissionSettingsDto,
   UpdatePromotionDto,
+  ValidatePromotionDto,
   WithdrawalDecisionDto,
 } from './dto/admin-governance.dto';
 
@@ -224,11 +227,27 @@ export class AdminGovernanceController {
 @ApiBearerAuth()
 @PortalScope('marketplace')
 @UseGuards(AuthGuard, PoliciesGuard)
-@Controller('seller/withdrawals')
+@Controller('seller')
 export class SellerWithdrawalsController {
   constructor(private readonly service: AdminGovernanceService) {}
 
-  @Post()
+  @Get('wallet')
+  @RequirePermissions('wallet.read')
+  @ApiOperation({ summary: 'Get seller wallet balances & escrow summary' })
+  getWallet(@Req() req: RequestWithRbac): Promise<SellerWalletDto> {
+    const scopedBusinessIds = Object.keys(req.accessControl?.businessScopes ?? {});
+    return this.service.getSellerWallet(scopedBusinessIds);
+  }
+
+  @Get('withdrawals')
+  @RequirePermissions('wallet.read')
+  @ApiOperation({ summary: 'List seller withdrawal requests for owned businesses' })
+  list(@Req() req: RequestWithRbac): Promise<WithdrawalRequestDto[]> {
+    const scopedBusinessIds = Object.keys(req.accessControl?.businessScopes ?? {});
+    return this.service.listSellerWithdrawals(scopedBusinessIds);
+  }
+
+  @Post('withdrawals')
   @RequirePermissions('withdrawals.request')
   @ApiOperation({ summary: 'Request a seller payout withdrawal' })
   request(
@@ -237,5 +256,30 @@ export class SellerWithdrawalsController {
   ): Promise<WithdrawalRequestDto> {
     const scopedBusinessIds = Object.keys(req.accessControl?.businessScopes ?? {});
     return this.service.requestWithdrawal(req.authUser!.id, scopedBusinessIds, dto);
+  }
+}
+
+@ApiTags('platform')
+@Controller('platform')
+export class PublicMarketingController {
+  constructor(private readonly service: AdminGovernanceService) {}
+
+  @Get('promotions/active')
+  @ApiOperation({ summary: 'List currently active public coupon promotions' })
+  listActivePromotions(): Promise<PromotionDto[]> {
+    return this.service.listActivePromotions();
+  }
+
+  @Post('promotions/validate')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Validate a coupon code against an order amount server-side' })
+  validatePromotion(@Body() dto: ValidatePromotionDto): Promise<PromotionValidationDto> {
+    return this.service.validatePromotion(dto.code, dto.orderAmount);
+  }
+
+  @Get('ads/active')
+  @ApiOperation({ summary: 'List active sponsored ad campaigns' })
+  listActiveAds(@Query('placement') placement?: string): Promise<AdCampaignDto[]> {
+    return this.service.listActiveAds(placement);
   }
 }

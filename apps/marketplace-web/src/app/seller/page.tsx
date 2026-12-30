@@ -13,6 +13,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Store,
+  Wallet,
 } from 'lucide-react';
 import type {
   OrderSummaryDto,
@@ -459,6 +460,12 @@ export default function SellerCenterPage() {
                       icon: <Inbox size={17} aria-hidden="true" />,
                       title: 'Wholesale RFQs',
                       desc: `${metrics.openRfqs.length} open buyer quote(s)`,
+                    },
+                    {
+                      href: '/seller/wallet',
+                      icon: <Wallet size={17} aria-hidden="true" />,
+                      title: 'Wallet & Payouts',
+                      desc: 'Balances, escrow & withdrawals',
                     },
                     {
                       href: '/seller/onboarding',

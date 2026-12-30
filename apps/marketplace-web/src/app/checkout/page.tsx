@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { CreditCard, MapPin, Package, ShieldCheck, ShoppingBag } from 'lucide-react';
-import type { AddressDto, CartDto, PublicPaymentConfigDto } from '@dukaamo/types';
+import type { AddressDto, CartDto, PromotionValidationDto, PublicPaymentConfigDto } from '@dukaamo/types';
 import { EmptyState, Skeleton } from '@dukaamo/ui';
 import { translate } from '@dukaamo/shared';
 import { DashboardAuthGate } from '../../components/dashboard-shell';
@@ -22,6 +22,9 @@ export default function CheckoutPage() {
   const [note, setNote] = useState('');
   const [payWithWaafipay, setPayWithWaafipay] = useState(true);
   const [payerNumber, setPayerNumber] = useState('');
+  const [couponCode, setCouponCode] = useState('');
+  const [couponResult, setCouponResult] = useState<PromotionValidationDto | null>(null);
+  const [checkingCoupon, setCheckingCoupon] = useState(false);
   const [paymentConfig, setPaymentConfig] = useState<PublicPaymentConfigDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [placing, setPlacing] = useState(false);
@@ -63,9 +66,11 @@ export default function CheckoutPage() {
       setPlacing(true);
       setErrorMessage(null);
       try {
+        const appliedCode = couponResult?.valid ? couponResult.code : undefined;
         const result = await marketplaceApi.checkoutCart({
           ...(selectedAddressId ? { deliveryAddressId: selectedAddressId } : {}),
           ...(note.trim() ? { note: note.trim() } : {}),
+          ...(appliedCode ? { couponCode: appliedCode } : {}),
         });
         void refreshCartCount();
 
@@ -88,7 +93,7 @@ export default function CheckoutPage() {
         setPlacing(false);
       }
     },
-    [locale, note, payerNumber, payWithWaafipay, refreshCartCount, router, selectedAddressId],
+    [couponResult, locale, note, payerNumber, payWithWaafipay, refreshCartCount, router, selectedAddressId],
   );
 
   if (authLoading || !user) {
@@ -312,6 +317,72 @@ export default function CheckoutPage() {
               </label>
             </div>
 
+            {/* Promo / Coupon Check */}
+            <div className="dk-dash-card" style={{ display: 'grid', gap: 10 }}>
+              <label htmlFor="checkout-coupon" style={{ fontWeight: 700, fontSize: 14, color: '#10201B' }}>
+                Promo / Coupon Code (optional)
+              </label>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  id="checkout-coupon"
+                  className="dk-input"
+                  value={couponCode}
+                  onChange={(e) => {
+                    setCouponCode(e.target.value.toUpperCase());
+                    setCouponResult(null);
+                  }}
+                  placeholder="e.g. RAMADAN10"
+                  style={{ maxWidth: 260 }}
+                />
+                <button
+                  type="button"
+                  className="dk-pill-btn dk-pill-btn-outline"
+                  disabled={checkingCoupon || !couponCode.trim()}
+                  onClick={() => {
+                    setCheckingCoupon(true);
+                    void marketplaceApi
+                      .validatePromotion({ code: couponCode.trim(), orderAmount: cart.subtotal })
+                      .then((res) => setCouponResult(res))
+                      .catch(() => setCouponResult({ valid: false, code: couponCode.trim(), discountAmount: 0, finalAmount: cart.subtotal, reason: 'Could not validate coupon' }))
+                      .finally(() => setCheckingCoupon(false));
+                  }}
+                  style={{ padding: '0 18px', minHeight: 40, fontSize: 13 }}
+                >
+                  {checkingCoupon ? 'Checking…' : 'Apply'}
+                </button>
+              </div>
+              {couponResult ? (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 12.5, fontWeight: 600, color: couponResult.valid ? '#065F46' : '#B91C1C' }}>
+                  <span>
+                    {couponResult.valid
+                      ? `Coupon ${couponResult.code} applied: -${cart.currency} ${couponResult.discountAmount.toFixed(2)}${couponResult.title ? ` (${couponResult.title})` : ''}`
+                      : couponResult.reason ?? 'Invalid coupon'}
+                  </span>
+                  {couponResult.valid ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCouponCode('');
+                        setCouponResult(null);
+                      }}
+                      style={{
+                        border: 0,
+                        background: 'transparent',
+                        color: '#B91C1C',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        textDecoration: 'underline',
+                        padding: 0,
+                      }}
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
             {/* Order Note */}
             <div className="dk-dash-card" style={{ display: 'grid', gap: 10 }}>
               <label htmlFor="checkout-note" style={{ fontWeight: 700, fontSize: 14, color: '#10201B' }}>
@@ -329,11 +400,24 @@ export default function CheckoutPage() {
             </div>
 
             {/* Total & Submit */}
-            <div className="dk-dash-card" style={{ display: 'grid', gap: 14 }}>
+            <div className="dk-dash-card" style={{ display: 'grid', gap: 12 }}>
+              {couponResult?.valid && couponResult.discountAmount > 0 ? (
+                <div style={{ display: 'grid', gap: 6, paddingBottom: 10, borderBottom: '1px solid #E5EFEA', fontSize: 13.5 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#536760' }}>
+                    <span>{t('orderSubtotalLabel')}</span>
+                    <span>{cart.currency} {cart.subtotal.toFixed(2)}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#065F46', fontWeight: 700 }}>
+                    <span>Coupon ({couponResult.code})</span>
+                    <span>-{cart.currency} {couponResult.discountAmount.toFixed(2)}</span>
+                  </div>
+                </div>
+              ) : null}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                 <span style={{ fontSize: 16, fontWeight: 700, color: '#10201B' }}>{t('orderTotalLabel')}</span>
                 <strong style={{ fontSize: 26, color: '#0E5A43' }}>
-                  {cart.currency} {cart.subtotal.toFixed(2)}
+                  {cart.currency}{' '}
+                  {(couponResult?.valid ? couponResult.finalAmount : cart.subtotal).toFixed(2)}
                 </strong>
               </div>
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

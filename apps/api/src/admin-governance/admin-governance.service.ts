@@ -15,6 +15,9 @@ import type {
   CommissionSettingsDto,
   PaginatedResponse,
   PromotionDto,
+  PromotionValidationDto,
+  SellerWalletBusinessBalanceDto,
+  SellerWalletDto,
   WithdrawalRequestDto,
 } from '@dukaamo/types';
 import { invalidateUserSessionCache } from '../auth/auth.guard';
@@ -641,5 +644,150 @@ export class AdminGovernanceService {
       { status: updated.status, decisionNote: updated.decisionNote },
     );
     return updated;
+  }
+
+  // ──────────── Seller Wallet & Withdrawals + Public Promos/Ads ────────────
+
+  async listSellerWithdrawals(scopedBusinessIds: string[]): Promise<WithdrawalRequestDto[]> {
+    if (scopedBusinessIds.length === 0) return [];
+    const allowed = new Set(scopedBusinessIds);
+    const all = await this.listWithdrawals();
+    return all.filter((w) => allowed.has(w.businessId));
+  }
+
+  async getSellerWallet(scopedBusinessIds: string[]): Promise<SellerWalletDto> {
+    const commissions = await this.getCommissions();
+    if (scopedBusinessIds.length === 0) {
+      return {
+        currency: 'USD',
+        totalAvailable: 0,
+        totalHeldEscrow: 0,
+        totalEligibleEscrow: 0,
+        totalSettled: 0,
+        totalPendingWithdrawals: 0,
+        minPayoutAmount: commissions.minPayoutAmount,
+        businesses: [],
+      };
+    }
+
+    const [businesses, ledgerAccounts, escrows, withdrawals] = await Promise.all([
+      this.prisma.business.findMany({
+        where: { id: { in: scopedBusinessIds } },
+        select: { id: true, displayName: true },
+      }),
+      this.prisma.ledgerAccount.findMany({
+        where: { businessId: { in: scopedBusinessIds } },
+        select: { businessId: true, balance: true, type: true },
+      }),
+      this.prisma.escrowRecord.findMany({
+        where: { businessId: { in: scopedBusinessIds } },
+        select: { businessId: true, status: true, amount: true, refundedAmount: true },
+      }),
+      this.listSellerWithdrawals(scopedBusinessIds),
+    ]);
+
+    const perBiz: SellerWalletBusinessBalanceDto[] = businesses.map((biz) => {
+      const payable = ledgerAccounts
+        .filter((a) => a.businessId === biz.id && a.type === 'SELLER_PAYABLE')
+        .reduce((sum, a) => sum + Number(a.balance), 0);
+      const bizEscrows = escrows.filter((e) => e.businessId === biz.id);
+      const held = bizEscrows
+        .filter((e) => e.status === EscrowRecordStatus.HELD)
+        .reduce((sum, e) => sum + Math.max(0, Number(e.amount) - Number(e.refundedAmount)), 0);
+      const eligible = bizEscrows
+        .filter((e) => e.status === EscrowRecordStatus.ELIGIBLE)
+        .reduce((sum, e) => sum + Math.max(0, Number(e.amount) - Number(e.refundedAmount)), 0);
+      const settled = bizEscrows
+        .filter((e) => e.status === EscrowRecordStatus.SETTLED)
+        .reduce((sum, e) => sum + Math.max(0, Number(e.amount) - Number(e.refundedAmount)), 0);
+      const pendingWd = withdrawals
+        .filter((w) => w.businessId === biz.id && w.status === 'PENDING')
+        .reduce((sum, w) => sum + w.amount, 0);
+      const available = Math.max(0, Math.round((payable + eligible - pendingWd) * 100) / 100);
+
+      return {
+        businessId: biz.id,
+        businessName: biz.displayName,
+        availableBalance: available,
+        heldEscrowAmount: Math.round(held * 100) / 100,
+        eligibleEscrowAmount: Math.round(eligible * 100) / 100,
+        settledEscrowAmount: Math.round(settled * 100) / 100,
+        pendingWithdrawalAmount: Math.round(pendingWd * 100) / 100,
+        currency: 'USD',
+      };
+    });
+
+    const round = (n: number) => Math.round(n * 100) / 100;
+    return {
+      currency: 'USD',
+      totalAvailable: round(perBiz.reduce((s, b) => s + b.availableBalance, 0)),
+      totalHeldEscrow: round(perBiz.reduce((s, b) => s + b.heldEscrowAmount, 0)),
+      totalEligibleEscrow: round(perBiz.reduce((s, b) => s + b.eligibleEscrowAmount, 0)),
+      totalSettled: round(perBiz.reduce((s, b) => s + b.settledEscrowAmount, 0)),
+      totalPendingWithdrawals: round(perBiz.reduce((s, b) => s + b.pendingWithdrawalAmount, 0)),
+      minPayoutAmount: commissions.minPayoutAmount,
+      businesses: perBiz,
+    };
+  }
+
+  async listActivePromotions(): Promise<PromotionDto[]> {
+    const now = Date.now();
+    const list = await this.listPromotions();
+    return list.filter(
+      (p) =>
+        p.active &&
+        (!p.expiresAt || new Date(p.expiresAt).getTime() > now) &&
+        (p.maxUses === null || p.usedCount < p.maxUses),
+    );
+  }
+
+  async validatePromotion(code: string, orderAmount: number): Promise<PromotionValidationDto> {
+    const normalized = code.trim().toUpperCase();
+    const active = await this.listActivePromotions();
+    const promo = active.find((p) => p.code.toUpperCase() === normalized);
+    if (!promo) {
+      return {
+        valid: false,
+        code: normalized,
+        discountAmount: 0,
+        finalAmount: orderAmount,
+        reason: 'Coupon code is invalid or expired',
+      };
+    }
+    if (orderAmount < promo.minOrderAmount) {
+      return {
+        valid: false,
+        code: promo.code,
+        discountAmount: 0,
+        finalAmount: orderAmount,
+        reason: `Minimum order of $${promo.minOrderAmount.toFixed(2)} required`,
+      };
+    }
+    const rawDiscount =
+      promo.discountType === 'PERCENT'
+        ? (orderAmount * promo.discountValue) / 100
+        : promo.discountValue;
+    const discountAmount = Math.min(orderAmount, Math.round(rawDiscount * 100) / 100);
+    return {
+      valid: true,
+      code: promo.code,
+      title: promo.title,
+      discountType: promo.discountType,
+      discountValue: promo.discountValue,
+      discountAmount,
+      finalAmount: Math.max(0, Math.round((orderAmount - discountAmount) * 100) / 100),
+    };
+  }
+
+  async listActiveAds(placement?: string): Promise<AdCampaignDto[]> {
+    const now = Date.now();
+    const list = await this.listAds();
+    return list.filter((ad) => {
+      if (ad.status !== 'ACTIVE') return false;
+      if (placement && ad.placement !== placement) return false;
+      if (ad.startsAt && new Date(ad.startsAt).getTime() > now) return false;
+      if (ad.endsAt && new Date(ad.endsAt).getTime() < now) return false;
+      return true;
+    });
   }
 }

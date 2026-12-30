@@ -16,6 +16,7 @@ import {
   ShoppingBag,
   Store,
   User,
+  Wallet,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AccessControlSummary, AuthUser } from '@dukaamo/types';
@@ -128,6 +129,13 @@ export function buildSellerNav(pathname: string | null, access?: AccessControlSu
       icon: <Inbox size={17} aria-hidden="true" />,
       current: pathname === '/seller/rfqs',
       perm: 'quotes.read',
+    },
+    {
+      href: '/seller/wallet',
+      label: 'Wallet & Payouts',
+      icon: <Wallet size={17} aria-hidden="true" />,
+      current: pathname === '/seller/wallet',
+      perm: 'wallet.read',
     },
     {
       href: '/seller/onboarding',

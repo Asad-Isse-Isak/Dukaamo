@@ -301,3 +301,13 @@ export class RequestWithdrawalDto {
   @MaxLength(300)
   note?: string;
 }
+
+export class ValidatePromotionDto {
+  @IsString()
+  @MaxLength(40)
+  code!: string;
+
+  @IsNumber()
+  @Min(0)
+  orderAmount!: number;
+}

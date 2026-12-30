@@ -400,19 +400,115 @@ export class OrdersService {
       groups.set(line.businessId, bucket);
     }
 
+    const requestedCoupon = dto.couponCode?.trim().toUpperCase() || null;
+    const groupEntries = Array.from(groups.entries());
+    const groupSubtotals = groupEntries.map(([, businessLines]) =>
+      this.round2(businessLines.reduce((sum, line) => sum + line.lineTotal, 0)),
+    );
+    const cartSubtotal = this.round2(groupSubtotals.reduce((sum, s) => sum + s, 0));
+
     const createdIds: string[] = [];
     await this.prisma.$transaction(async (tx) => {
-      for (const [businessId, businessLines] of groups) {
-        const subtotal = this.round2(
-          businessLines.reduce((sum, line) => sum + line.lineTotal, 0),
+      let appliedCouponCode: string | null = null;
+      let totalCouponDiscount = 0;
+
+      if (requestedCoupon) {
+        const promoRow = await tx.platformSetting.findUnique({
+          where: { key: 'marketing.promotions' },
+        });
+        const promoList = Array.isArray(promoRow?.value)
+          ? (promoRow.value as Array<Record<string, unknown>>)
+          : [];
+        const now = Date.now();
+        const promoIdx = promoList.findIndex(
+          (p) => String(p.code ?? '').toUpperCase() === requestedCoupon,
         );
-        const discountTotal = this.round2(
+        const promo = promoIdx >= 0 ? promoList[promoIdx] : null;
+        const isExpired =
+          promo?.expiresAt && new Date(String(promo.expiresAt)).getTime() <= now;
+        const maxUses =
+          promo && typeof promo.maxUses === 'number' ? promo.maxUses : null;
+        const usedCount =
+          promo && typeof promo.usedCount === 'number' ? promo.usedCount : 0;
+        const minOrderAmount =
+          promo && typeof promo.minOrderAmount === 'number' ? promo.minOrderAmount : 0;
+
+        if (!promo || promo.active !== true || isExpired) {
+          throw new BadRequestException({
+            code: 'INVALID_COUPON',
+            message: 'Coupon code is invalid or expired',
+          });
+        }
+        if (maxUses !== null && usedCount >= maxUses) {
+          throw new BadRequestException({
+            code: 'COUPON_LIMIT_REACHED',
+            message: 'This coupon has reached its maximum usage limit',
+          });
+        }
+        if (cartSubtotal < minOrderAmount) {
+          throw new BadRequestException({
+            code: 'COUPON_MIN_ORDER_NOT_MET',
+            message: `Minimum order of $${minOrderAmount.toFixed(2)} required for coupon ${requestedCoupon}`,
+          });
+        }
+
+        const discountValue = Number(promo.discountValue ?? 0);
+        const rawDiscount =
+          promo.discountType === 'PERCENT'
+            ? (cartSubtotal * discountValue) / 100
+            : discountValue;
+        totalCouponDiscount = this.round2(Math.min(cartSubtotal, Math.max(0, rawDiscount)));
+        appliedCouponCode = String(promo.code ?? requestedCoupon).toUpperCase();
+
+        const nextPromoList = promoList.map((entry, idx) =>
+          idx === promoIdx ? { ...entry, usedCount: usedCount + 1 } : entry,
+        );
+        await tx.platformSetting.upsert({
+          where: { key: 'marketing.promotions' },
+          create: {
+            key: 'marketing.promotions',
+            value: nextPromoList as unknown as Prisma.InputJsonValue,
+            isPublic: false,
+            description: 'Platform promotional codes and coupons',
+            updatedBy: buyerId,
+          },
+          update: {
+            value: nextPromoList as unknown as Prisma.InputJsonValue,
+            updatedBy: buyerId,
+          },
+        });
+      }
+
+      let allocatedCoupon = 0;
+      for (let i = 0; i < groupEntries.length; i++) {
+        const [businessId, businessLines] = groupEntries[i];
+        const subtotal = groupSubtotals[i];
+        const bulkDiscount = this.round2(
           businessLines.reduce(
             (sum, line) => sum + (line.listUnitPrice - line.unitPrice) * line.quantity,
             0,
           ),
         );
+        let groupCouponDiscount = 0;
+        if (totalCouponDiscount > 0 && cartSubtotal > 0) {
+          if (i === groupEntries.length - 1) {
+            groupCouponDiscount = this.round2(
+              Math.min(subtotal, Math.max(0, totalCouponDiscount - allocatedCoupon)),
+            );
+          } else {
+            groupCouponDiscount = this.round2(
+              Math.min(subtotal, (subtotal / cartSubtotal) * totalCouponDiscount),
+            );
+            allocatedCoupon = this.round2(allocatedCoupon + groupCouponDiscount);
+          }
+        }
+        const discountTotal = this.round2(bulkDiscount + groupCouponDiscount);
+        const totalAmount = this.round2(Math.max(0, subtotal - groupCouponDiscount));
         const itemCount = businessLines.reduce((sum, line) => sum + line.quantity, 0);
+        const orderEventNote =
+          appliedCouponCode && groupCouponDiscount > 0
+            ? `Order placed · Coupon ${appliedCouponCode} (-$${groupCouponDiscount.toFixed(2)})`
+            : 'Order placed';
 
         const order = await tx.order.create({
           data: {
@@ -423,7 +519,7 @@ export class OrdersService {
             currency: businessLines[0].currency,
             subtotal,
             discountTotal,
-            totalAmount: subtotal,
+            totalAmount,
             itemCount,
             deliveryAddressId: address?.id ?? null,
             deliveryAddressSnapshot: addressSnapshot
@@ -457,7 +553,7 @@ export class OrdersService {
                 toStatus: PrismaOrderStatus.PENDING_PAYMENT,
                 actorId: buyerId,
                 actorRole: 'CUSTOMER',
-                note: 'Order placed',
+                note: orderEventNote,
               },
             },
           },

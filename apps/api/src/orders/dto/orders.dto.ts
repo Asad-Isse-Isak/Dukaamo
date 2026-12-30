@@ -32,6 +32,12 @@ export class CheckoutDto {
   @IsString()
   @MaxLength(500)
   note?: string;
+
+  @ApiPropertyOptional({ maxLength: 40, description: 'Optional active promotion/coupon code' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  couponCode?: string;
 }
 
 export class OrderListQueryDto extends PaginationQueryDto {
